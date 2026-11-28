@@ -176,6 +176,35 @@ describe("deepgram", () => {
     expect(r.engine).toBe("deepgram:nova-2");
   });
 
+  it("joins Japanese words without spaces when falling back to words", async () => {
+    server = await fakeServer((_req, res) =>
+      json(res, {
+        results: {
+          channels: [
+            {
+              detected_language: "ja",
+              alternatives: [
+                {
+                  words: [
+                    { word: "こんにちは", punctuated_word: "こんにちは、", start: 0, end: 1.5 },
+                    { word: "世界", punctuated_word: "世界。", start: 1.5, end: 3.2 },
+                    { word: "元気", punctuated_word: "元気？", start: 3.4, end: 4.0 },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const r = await transcribeDeepgram(await audioInput(5), { apiKey: KEY, baseUrl: server.url });
+    expect(r.segments).toEqual([
+      { startMs: 0, endMs: 3200, text: "こんにちは、世界。" },
+      { startMs: 3400, endMs: 4000, text: "元気？" },
+    ]);
+    expect(r.language).toBe("ja");
+  });
+
   it("reports HTTP errors safely", async () => {
     server = await fakeServer((_req, res) => json(res, { err_msg: SECRET_TEXT }, 402));
     await expectSafeError(transcribeDeepgram(await audioInput(1), { apiKey: KEY, baseUrl: server.url }), "deepgram", 402);
@@ -233,6 +262,31 @@ describe("assemblyai", () => {
     expect(r.engine).toBe("assemblyai:universal");
   });
 
+  it("joins Japanese words without spaces", async () => {
+    server = await fakeServer((req, res) => {
+      if (req.url === "/v2/upload") return json(res, { upload_url: "u" });
+      if (req.method === "POST") {
+        return json(res, {
+          id: "t-ja",
+          status: "completed",
+          language_code: "ja",
+          words: [
+            { text: "こんにちは", start: 100, end: 1500 },
+            { text: "世界。", start: 1500, end: 3300 },
+            { text: "またね", start: 5000, end: 5600 },
+          ],
+        });
+      }
+      json(res, {}, 404);
+    });
+    const r = await transcribeAssemblyAI(await audioInput(6), { apiKey: KEY, baseUrl: server.url }, { pollIntervalMs: 5 });
+    expect(r.segments).toEqual([
+      { startMs: 100, endMs: 3300, text: "こんにちは世界。" },
+      { startMs: 5000, endMs: 5600, text: "またね" },
+    ]);
+    expect(r.language).toBe("ja");
+  });
+
   it("fails cleanly when the job errors, without the provider's message", async () => {
     server = await fakeServer((req, res) => {
       if (req.url === "/v2/upload") return json(res, { upload_url: "u" });
@@ -279,6 +333,27 @@ describe("elevenlabs", () => {
     const form = await formData(req);
     expect(form.get("model_id")).toBe("scribe_v2");
     expect((form.get("file") as File).size).toBe(44 + 6 * 32000);
+  });
+
+  it("joins Japanese words without spaces", async () => {
+    server = await fakeServer((_req, res) =>
+      json(res, {
+        language_code: "jpn",
+        text: "こんにちは世界。またね",
+        words: [
+          { text: "こんにちは", start: 0.1, end: 1.5, type: "word" },
+          { text: "世界。", start: 1.5, end: 3.3, type: "word" },
+          { text: "(laughs)", start: 3.4, end: 3.7, type: "audio_event" },
+          { text: "またね", start: 5.0, end: 5.5, type: "word" },
+        ],
+      }),
+    );
+    const r = await transcribeElevenLabs(await audioInput(6), { apiKey: KEY, baseUrl: server.url });
+    expect(r.segments).toEqual([
+      { startMs: 100, endMs: 3300, text: "こんにちは世界。" },
+      { startMs: 5000, endMs: 5500, text: "またね" },
+    ]);
+    expect(r.language).toBe("jpn");
   });
 
   it("reports HTTP errors safely", async () => {
