@@ -274,6 +274,54 @@ export interface TimedWord {
 const SENTENCE_END = /[.!?。！？]["')\]]*$/;
 
 /**
+ * Primary language tags (ISO 639-1, ISO 639-3 and common names) for writing
+ * systems that do not put spaces between words.
+ */
+const NO_SPACE_LANGUAGES = new Set([
+  "ja",
+  "jpn",
+  "japanese",
+  "zh",
+  "zho",
+  "chi",
+  "cmn",
+  "yue",
+  "wuu",
+  "nan",
+  "hak",
+  "gan",
+  "chinese",
+  "mandarin",
+  "cantonese",
+  "th",
+  "tha",
+  "thai",
+  "lo",
+  "lao",
+  "my",
+  "mya",
+  "bur",
+  "burmese",
+  "km",
+  "khm",
+  "khmer",
+  "bo",
+  "bod",
+  "tib",
+  "tibetan",
+]);
+
+/**
+ * Word separator for `groupWordsIntoSegments`: `""` for languages written
+ * without spaces between words (such as Japanese and Chinese), `" "` otherwise.
+ */
+export function wordJoiner(language?: string | null): string {
+  if (!language) return " ";
+  const primary = language.trim().toLowerCase().split(/[-_]/)[0];
+  return NO_SPACE_LANGUAGES.has(primary) ? "" : " ";
+}
+
+/**
  * Group words into readable segments: break at a sentence end once a segment
  * has a few seconds in it, at a long pause, or once it runs too long.
  */

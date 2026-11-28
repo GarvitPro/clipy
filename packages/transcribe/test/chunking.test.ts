@@ -8,6 +8,7 @@ import {
   speechSecIn,
   tokensInCore,
   trimToSpeech,
+  wordJoiner,
   type ChunkPlan,
   type SilenceSpan,
 } from "../src/chunking.js";
@@ -219,6 +220,34 @@ describe("grouping", () => {
       { start: 0, end: 3.2, text: "This is first." },
       { start: 3.3, end: 4, text: "Then more" },
       { start: 6, end: 7, text: "after pause" },
+    ]);
+  });
+
+  it("joins words without spaces for Japanese and Chinese", () => {
+    expect(wordJoiner("ja")).toBe("");
+    expect(wordJoiner("ja-JP")).toBe("");
+    expect(wordJoiner("jpn")).toBe("");
+    expect(wordJoiner("zh")).toBe("");
+    expect(wordJoiner("zh-CN")).toBe("");
+    expect(wordJoiner("zh_tw")).toBe("");
+    expect(wordJoiner("zho")).toBe("");
+    expect(wordJoiner("cmn")).toBe("");
+    expect(wordJoiner("yue")).toBe("");
+    expect(wordJoiner("en")).toBe(" ");
+    expect(wordJoiner("en_us")).toBe(" ");
+    expect(wordJoiner("eng")).toBe(" ");
+    expect(wordJoiner(undefined)).toBe(" ");
+
+    const words = [
+      { start: 0, end: 1, text: "これ" },
+      { start: 1, end: 2, text: "は" },
+      { start: 2, end: 3.2, text: "テストです。" },
+      { start: 3.3, end: 4, text: "次" },
+      { start: 4, end: 4.5, text: "の文" },
+    ];
+    expect(groupWordsIntoSegments(words, wordJoiner("ja"))).toEqual([
+      { start: 0, end: 3.2, text: "これはテストです。" },
+      { start: 3.3, end: 4.5, text: "次の文" },
     ]);
   });
 });
