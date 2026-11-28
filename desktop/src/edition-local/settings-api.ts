@@ -203,6 +203,12 @@ export function downloadLocalModel(model: LocalModelId): Promise<void> {
   return invoke<void>("download_local_model", { model });
 }
 
+export const MODEL_DOWNLOAD_CANCELLED = "The download was cancelled.";
+
+export function isModelDownloadCancelled(error: unknown): boolean {
+  return String(error) === MODEL_DOWNLOAD_CANCELLED;
+}
+
 export function cancelLocalModelDownload(model: LocalModelId): Promise<void> {
   return invoke<void>("cancel_local_model_download", { model });
 }

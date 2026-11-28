@@ -211,6 +211,10 @@ mod downloads {
             },
             &cancel,
         );
+        // Removed before the terminal event and answer go out, so a status
+        // check triggered by the event (or a call right after) sees
+        // `downloading: false` and starts afresh.
+        JOBS.lock().remove(&model);
         let outcome = match result {
             Ok(_) => {
                 let _ = app.emit(
@@ -234,9 +238,6 @@ mod downloads {
                 Err(message)
             }
         };
-        // Removed before the answer goes out, so a call that arrives after
-        // it starts afresh (and finds the model installed at once).
-        JOBS.lock().remove(&model);
         let _ = tx.send(Some(outcome));
     }
 }

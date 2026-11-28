@@ -6,8 +6,10 @@ import { LOCAL_PROJECT_URL } from "../lib/edition";
 import { useDesktopT } from "../lib/messages";
 import { deviceName, isWindows } from "../lib/platform";
 import {
+  cancelLocalModelDownload,
   downloadLocalModel,
   getLocalSettings,
+  isModelDownloadCancelled,
   localModelStatus,
   onLocalModelProgress,
   saveLocalSettings,
@@ -285,11 +287,15 @@ function ModelProviderSection({ settings, onSaved }: { settings: LocalSettingsDt
 function ModelDownload({
   status,
   progress,
+  cancelling,
   onDownload,
+  onCancel,
 }: {
   status: LocalModelStatusDto | undefined;
   progress: LocalModelProgressDto | null;
+  cancelling: boolean;
   onDownload: () => void;
+  onCancel: () => void;
 }) {
   if (!status) return null;
   if (status.installed) {
@@ -305,14 +311,28 @@ function ModelDownload({
     const total = progress?.totalBytes || status.sizeBytes;
     const received = progress?.receivedBytes ?? 0;
     const ratio = total > 0 ? Math.min(1, received / total) : 0;
+    const verifying = progress?.stage === "verifying";
     return (
-      <div className="space-y-1.5" role="status">
+      <div className="space-y-1.5">
         <div className="h-1.5 overflow-hidden rounded-full bg-row">
           <div className="h-full rounded-full bg-flash-500 transition-[width]" style={{ width: `${Math.round(ratio * 100)}%` }} />
         </div>
-        <p className="text-[12px] text-ink-secondary">
-          {progress?.stage === "verifying" ? "Checking the download…" : `Downloading ${formatMegabytes(received)} of ${formatMegabytes(total)}`}
-        </p>
+        <div className="flex items-center gap-2">
+          <p className="min-w-0 flex-1 text-[12px] text-ink-secondary" role="status">
+            {verifying ? "Checking the download…" : `Downloading ${formatMegabytes(received)} of ${formatMegabytes(total)}`}
+          </p>
+          {!verifying && (
+            <button
+              type="button"
+              className={`shrink-0 ${SMALL_BUTTON} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flash-500/50`}
+              disabled={cancelling}
+              aria-label={`Cancel ${status.label} download`}
+              onClick={onCancel}
+            >
+              {cancelling ? "Cancelling…" : "Cancel"}
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -338,6 +358,7 @@ function TranscriptionSection({ settings, onSaved }: { settings: LocalSettingsDt
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [models, setModels] = useState<LocalModelStatusDto[]>([]);
   const [progress, setProgress] = useState<LocalModelProgressDto | null>(null);
+  const [cancelling, setCancelling] = useState<LocalModelId | null>(null);
   const option = TRANSCRIPTION_OPTIONS.find((o) => o.value === choice) ?? TRANSCRIPTION_OPTIONS[0];
   const { kind, localModel } = splitChoice(choice);
   const keyed = option.provider !== "";
@@ -355,8 +376,17 @@ function TranscriptionSection({ settings, onSaved }: { settings: LocalSettingsDt
     let disposed = false;
     let off: (() => void) | undefined;
     onLocalModelProgress((next) => {
+      if (next.stage === "failed" && isModelDownloadCancelled(next.error)) {
+        setProgress((current) => (current?.model === next.model ? null : current));
+        setCancelling((current) => (current === next.model ? null : current));
+        refreshModels();
+        return;
+      }
       setProgress(next);
-      if (next.stage === "installed" || next.stage === "failed") refreshModels();
+      if (next.stage === "installed" || next.stage === "failed") {
+        setCancelling((current) => (current === next.model ? null : current));
+        refreshModels();
+      }
     })
       .then((fn) => {
         if (disposed) fn();
@@ -402,13 +432,29 @@ function TranscriptionSection({ settings, onSaved }: { settings: LocalSettingsDt
 
   const download = (id: LocalModelId) => {
     setMessage(null);
+    setCancelling((current) => (current === id ? null : current));
     setProgress({ model: id, stage: "downloading", receivedBytes: 0, totalBytes: models.find((m) => m.id === id)?.sizeBytes ?? 0, error: null });
     downloadLocalModel(id)
-      .then(refreshModels)
+      .then(() => {
+        setCancelling((current) => (current === id ? null : current));
+        refreshModels();
+      })
       .catch((err) => {
-        setProgress({ model: id, stage: "failed", receivedBytes: 0, totalBytes: 0, error: String(err) });
+        setCancelling((current) => (current === id ? null : current));
+        if (isModelDownloadCancelled(err)) {
+          setProgress((current) => (current?.model === id ? null : current));
+        } else {
+          setProgress({ model: id, stage: "failed", receivedBytes: 0, totalBytes: 0, error: String(err) });
+        }
         refreshModels();
       });
+  };
+
+  const cancel = (id: LocalModelId) => {
+    setCancelling(id);
+    cancelLocalModelDownload(id).catch(() => {
+      setCancelling((current) => (current === id ? null : current));
+    });
   };
 
   if (!isWindows) {
@@ -439,7 +485,9 @@ function TranscriptionSection({ settings, onSaved }: { settings: LocalSettingsDt
           <ModelDownload
             status={models.find((m) => m.id === localModel)}
             progress={progress?.model === localModel ? progress : null}
+            cancelling={cancelling === localModel}
             onDownload={() => download(localModel)}
+            onCancel={() => cancel(localModel)}
           />
         )}
         {keyed && (
